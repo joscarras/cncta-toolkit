@@ -1,6 +1,9 @@
 import type { Api } from "/addon/api.ts";
 import * as Upload from "/addon/upload.ts";
 import * as Sheet from "/addon/sheet.ts";
+import * as Tools from "/addon/tools.ts";
+
+const autoScanStorage = "cncta_tools_auto_scan";
 
 export function sync( api: Api, button: HTMLElement ) {
     button.addEventListener("click", async () => {
@@ -97,12 +100,14 @@ export function autoScan( api: Api, button: HTMLElement, options: Upload.Options
             // Reset to blue (default state)
             button.classList.remove("active", "running", "success", "error");
             button.textContent = "🔄 Auto Scan";
+            Tools.set( { [autoScanStorage]: false } ).catch( console.warn );
         } else {
             let scanned = 0;
 
             // Start the auto scan
             button.classList.add("active");
             button.textContent = "🔄 Auto Scan Active";
+            Tools.set( { [autoScanStorage]: true } ).catch( console.warn );
 
             // Set up interval to scan every hour
             interval = setInterval( async () => {
@@ -156,8 +161,10 @@ export function autoScan( api: Api, button: HTMLElement, options: Upload.Options
         }
     });
 
-    // Automatically enable auto scan on load
-    setTimeout(() => button.click(), 100);
+    // Resume the state it was left in; on by default
+    Tools.get<boolean>( autoScanStorage, true )
+        .then( on => on && button.click() )
+        .catch( console.warn );
 }
 
 export function sheet( api: Api, button: HTMLElement ) {
