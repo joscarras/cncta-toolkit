@@ -28,26 +28,26 @@ bun install
 
 ## Configuration
 
-### Environment Setup
+### Server Token
 
-Create a `.env` file in the root directory for server configuration:
+The token is a password shared by the server and the add-on. No service issues it: it's a random string you make up. Both sides read it from `src/defaults.ts`, not from `.env`, and it must be the same on both. The repo only has the placeholder `__TOKEN__`.
 
-```env
-# Server authentication token (replace with your own secure token)
-TOKEN=your-secure-token-here
+To set the token, or replace one that is lost or leaked:
 
-# Server host URL (e.g., http://localhost:3000 or your production URL)
-HOST=http://localhost:3000
-```
+1. Stop Git from picking up your local `src/defaults.ts`, so the real token is never committed:
+   ```bash
+   git update-index --skip-worktree src/defaults.ts
+   ```
+2. Write a new random token into the file. This doesn't print it:
+   ```bash
+   sed -i "s/^export const token = .*/export const token = \"$(openssl rand -hex 32)\";/" src/defaults.ts
+   ```
+3. Copy that `token` line into `src/defaults.ts` on the server and restart it. With Docker, rebuild the image, because the file is copied into it.
+4. Run `bun run addon:bundle` and load the new `web-ext-artifacts/cncta-toolkit.zip` in every browser that uses the add-on. Older zips stop working with the server.
 
-### Update Token in Code
+If only your local copy is lost, copy the `token` line back from the server's `src/defaults.ts`. You don't need a new token.
 
-Edit `src/defaults.ts` and replace the placeholder values:
-
-```typescript
-export const token = "your-secure-token-here";  // Replace __TOKEN__
-export const host = "http://localhost:3000";     // Replace __HOST__
-```
+Never commit or share the token, or a zip built with it. Agents: don't print it.
 
 ### Browser Extension Signing (Optional)
 
@@ -85,15 +85,11 @@ bun run serve:dev
 bun run serve
 ```
 
-The server will start on the configured `HOST` URL (default: http://localhost:3000).
+The server starts on http://localhost:3000. The add-on sends its data to `host` in `src/defaults.ts`.
 
 #### Production Deployment
 
-1. **Set environment variables:**
-   ```bash
-   export TOKEN="your-production-token"
-   export HOST="https://your-domain.com"
-   ```
+1. **Set the token and host** in `src/defaults.ts` (see [Server Token](#server-token)).
 
 2. **Start the server:**
    ```bash
@@ -116,7 +112,7 @@ The server will start on the configured `HOST` URL (default: http://localhost:30
 ### Browser Extension
 
 ```bash
-# Build the extension
+# Build the extension into dist/ and pack web-ext-artifacts/cncta-toolkit.zip
 bun run addon:bundle
 
 # Run in Firefox for testing
