@@ -193,7 +193,7 @@ ISC License - See package.json for details.
 
 For Command & Conquer: Tiberium Alliances resources and tools:
 - [CNCTAOpt](https://www.cnctaopt.com/) - Community optimization tools
-- [CnCTA-SoO-SCRIPT-PACK](https://github.com/netquik/CnCTA-SoO-SCRIPT-PACK) - Community userscripts, useful as a reference for the game's API. To work with them here, clone it into `scripts/`, which Git ignores.
+- [CnCTA-SoO-SCRIPT-PACK](https://github.com/netquik/CnCTA-SoO-SCRIPT-PACK) - Community userscripts, useful as a reference for the game's API. To work with them here, clone it outside this repo.
 
 ---
 
