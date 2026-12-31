@@ -5,6 +5,9 @@ import { perfect } from "/addon/perfect.ts";
 type Faction = keyof typeof perfect;
 type Placement = "defense" | "offense";
 
+// The resources to reach a level; level 1 is the cost to place it
+type Costs = ( level: number ) => { Type: number, Count: number }[] | null;
+
 const storage = "cncta_tools_sheet_url";
 const maxLevel = 65;
 const factions: Record<number, Faction> = { 1: "GDI", 2: "NOD" };
@@ -13,21 +16,24 @@ function fail( message: string ): never {
     throw new Error( message );
 }
 
-// Power to upgrade a unit to this level; level 1 is the cost to place it
-function power( api: Api, data: unknown, level: number ) {
+// Power spent to bring something from nothing to this level
+function spent( api: Api, costs: Costs, level: number ) {
     const { Power } = api.info.types.Resource;
-    const costs = api.util.GetUnitLevelResourceRequirements_Obj( level, data ) ?? [];
-    return costs.find( ( { Type }: { Type: number } ) => Type === Power )?.Count ?? 0;
-}
-
-function spent( api: Api, data: unknown, level: number ) {
     let sum = 0;
 
     for ( let current = 1; current <= level; current += 1 ) {
-        sum += power( api, data, current );
+        sum += costs( current )?.find( ( { Type } ) => Type === Power )?.Count ?? 0;
     }
 
     return sum;
+}
+
+function unitCosts( api: Api, data: unknown ): Costs {
+    return level => api.util.GetUnitLevelResourceRequirements_Obj( level, data );
+}
+
+function buildingCosts( api: Api, data: unknown ): Costs {
+    return level => api.util.GetTechLevelResourceRequirements_Obj( level, data );
 }
 
 function unitData( api: Api, name: string ) {
@@ -44,7 +50,7 @@ function target( api: Api, faction: Faction, placement: Placement ) {
     let sum = 0;
 
     for ( const [name, count] of Object.entries( perfect[faction][placement] ) ) {
-        sum += spent( api, unitData( api, name ), maxLevel ) * count;
+        sum += spent( api, unitCosts( api, unitData( api, name ) ), maxLevel ) * count;
     }
 
     return sum;
@@ -56,10 +62,24 @@ function current( api: Api, city: City, placement: Placement ) {
     let sum = 0;
 
     for ( const unit of Object.values( units ) as any[] ) {
-        sum += spent( api, unit.get_UnitGameData_Obj(), unit.get_CurrentLevel() );
+        sum += spent( api, unitCosts( api, unit.get_UnitGameData_Obj() ), unit.get_CurrentLevel() );
     }
 
     return sum;
+}
+
+// The base's own buildings, each measured up to the max level
+function buildings( api: Api, city: City ) {
+    const result = { spent: 0, target: 0 };
+
+    for ( const building of Object.values( city.get_Buildings().d ) as any[] ) {
+        const costs = buildingCosts( api, building.get_TechGameData_Obj() );
+
+        result.spent += spent( api, costs, building.get_CurrentLevel() );
+        result.target += spent( api, costs, maxLevel );
+    }
+
+    return result;
 }
 
 function days( needed: number, daily: number ) {
@@ -77,26 +97,35 @@ function row( api: Api, city: City, targets: Record<Faction, Record<Placement, n
     const max = city.GetResourceMaxStorage( Power );
     const defense = { spent: current( api, city, "defense" ), target: targets[faction].defense };
     const army = { spent: current( api, city, "offense" ), target: targets[faction].offense };
+    const base = buildings( api, city );
+    const total = {
+        spent: base.spent + defense.spent + army.spent,
+        target: base.target + defense.target + army.target,
+    };
     const defenseNeeded = Math.max( 0, defense.target - defense.spent );
     const armyNeeded = Math.max( 0, army.target - army.spent );
+    const baseNeeded = Math.max( 0, total.target - total.spent );
 
     return {
-        account: api.info.player.name,
         base: city.get_Name(),
         faction,
         level: city.get_LvlBase(),
-        offense: city.get_LvlOffense(),
-        defense: city.get_LvlDefense(),
+        basePercent: total.spent / total.target,
+        daysToBase: days( baseNeeded - stored, daily ),
         hourly: Math.round( hourly ),
         stored: Math.round( stored ),
         max: Math.round( max ),
+        powerPercent: max > 0 ? stored / max : null,
         daysToFull: days( max - stored, daily ),
+        defense: city.get_LvlDefense(),
         defensePercent: defense.spent / defense.target,
+        daysToDefense: days( defenseNeeded - stored, daily ),
+        offense: city.get_LvlOffense(),
         armyPercent: army.spent / army.target,
+        daysToTarget: days( defenseNeeded + armyNeeded - stored, daily ),
+        baseNeeded: Math.round( baseNeeded ),
         defenseNeeded: Math.round( defenseNeeded ),
         armyNeeded: Math.round( armyNeeded ),
-        daysToDefense: days( defenseNeeded - stored, daily ),
-        daysToTarget: days( defenseNeeded + armyNeeded - stored, daily ),
     };
 }
 
@@ -124,8 +153,10 @@ async function getUrl( ask: boolean ) {
 
 // Sends this account's bases; shift-click asks for the sheet URL again
 export async function update( api: Api, ask = false ) {
+    // Read now: the game fills in the name after the add-on starts
+    const account = api.player.get_Name() || fail( "The player name has not loaded yet" );
     const url = await getUrl( ask );
-    const body = JSON.stringify( { account: api.info.player.name, rows: rows( api ) } );
+    const body = JSON.stringify( { account, rows: rows( api ) } );
 
     return Tools.post<{ count: number }>( url, body );
 }
